@@ -16,6 +16,11 @@ func main() {
 	if err := db.Init(dbFile); err != nil {
 		log.Fatalf("не удалось инициализировать БД: %v", err)
 	}
+	defer func() {
+		if err := db.Close(); err != nil {
+			log.Printf("ошибка при закрытии БД: %v", err)
+		}
+	}()
 	log.Printf("база данных готова: %s", dbFile)
 
 	api.Init()

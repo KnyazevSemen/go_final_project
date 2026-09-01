@@ -2,6 +2,8 @@ package api
 
 import (
 	"encoding/json"
+	"errors"
+	"log"
 	"net/http"
 	"strconv"
 	"strings"
@@ -24,32 +26,32 @@ func putTaskHandler(w http.ResponseWriter, r *http.Request) {
 	defer r.Body.Close()
 
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeJson(w, map[string]string{"error": "ошибка десриализации JSON"})
+		writeJson(w, http.StatusBadRequest, map[string]string{"error": "ошибка десриализации JSON"})
 		return
 	}
 
 	if req.ID == "" {
-		writeJson(w, map[string]string{"error": "поле идентификатор задачи обязательное"})
+		writeJson(w, http.StatusBadRequest, map[string]string{"error": "поле идентификатор задачи обязательное"})
 		return
 	}
 	if req.Title == "" {
-		writeJson(w, map[string]string{"error": "поле заголовок задачи обязательное"})
+		writeJson(w, http.StatusBadRequest, map[string]string{"error": "поле заголовок задачи обязательное"})
 		return
 	}
 	if req.Date == "" {
-		writeJson(w, map[string]string{"error": "поле дата создания задачи обязательное"})
+		writeJson(w, http.StatusBadRequest, map[string]string{"error": "поле дата создания задачи обязательное"})
 		return
 	}
 
 	_, err := time.Parse(DateFormat, req.Date)
 	if err != nil {
-		writeJson(w, map[string]string{"error": "неверный формат даты. Используйте YYYYMMDD"})
+		writeJson(w, http.StatusBadRequest, map[string]string{"error": "неверный формат даты. Используйте YYYYMMDD"})
 		return
 	}
 
 	_, err = strconv.Atoi(req.ID)
 	if err != nil {
-		writeJson(w, map[string]string{"error": "идентификатор должен быть числом"})
+		writeJson(w, http.StatusBadRequest, map[string]string{"error": "идентификатор должен быть числом"})
 		return
 	}
 
@@ -61,19 +63,16 @@ func putTaskHandler(w http.ResponseWriter, r *http.Request) {
 	case strings.HasPrefix(req.Repeat, "d "):
 		parts := strings.Split(req.Repeat, " ")
 		if len(parts) != 2 || parts[0] != "d" {
-			w.WriteHeader(http.StatusBadRequest)
-			writeJson(w, map[string]string{"error": "некорректный формат повторения задачи. Используйте 'y', 'd <число>' или без повторения"})
+			writeJson(w, http.StatusBadRequest, map[string]string{"error": "некорректный формат повторения задачи. Используйте 'y', 'd <число>' или без повторения"})
 			return
 		}
 		_, err = strconv.Atoi(parts[1])
 		if err != nil {
-			w.WriteHeader(http.StatusBadRequest)
-			writeJson(w, map[string]string{"error": "после повторения 'd' должно идти число"})
+			writeJson(w, http.StatusBadRequest, map[string]string{"error": "после повторения 'd' должно идти число"})
 			return
 		}
 	default:
-		w.WriteHeader(http.StatusBadRequest)
-		writeJson(w, map[string]string{"error": "недопустимое значение повторения задачи. Поддерживаются только 'y', 'd <число>' или без повторения"})
+		writeJson(w, http.StatusBadRequest, map[string]string{"error": "недопустимое значение повторения задачи. Поддерживаются только 'y', 'd <число>' или без повторения"})
 		return
 	}
 
@@ -87,13 +86,15 @@ func putTaskHandler(w http.ResponseWriter, r *http.Request) {
 
 	err = db.UpdateTask(task)
 	if err != nil {
-		if err.Error() == "task not found" {
-			writeJson(w, map[string]string{"error": "задача не найдена"})
+		if errors.Is(err, db.ErrTaskNotFound) {
+			log.Printf("putTaskHandler: задача с ID=%s не найдена", task.ID)
+			writeJson(w, http.StatusNotFound, map[string]string{"error": "задача не найдена"})
 		} else {
-			writeJson(w, map[string]string{"error": "не удалось обновить задачу"})
+			log.Printf("putTaskHandler: ошибка обновления задачи ID=%s: %v", task.ID, err)
+			writeJson(w, http.StatusInternalServerError, map[string]string{"error": "не удалось обновить задачу"})
 		}
 		return
 	}
 
-	writeJson(w, map[string]interface{}{})
+	writeJson(w, http.StatusOK, map[string]interface{}{})
 }
